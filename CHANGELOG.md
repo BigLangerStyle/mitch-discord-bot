@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.3.0] - 2026-05-24
+
+### Changed
+- **Unleashed Mitch Personality**: Replaced generic casual personality with crude, funny team captain
+  - Confident bro humor with 90s lifeguard energy
+  - Playful roasting capability (calls out repetitive requests, weird player counts)
+  - Crude language allowed (not corporate-filtered)
+  - Over-the-top sincerity (unintentionally funny)
+  - Self-aware enough to roast himself when wrong
+  - Still helpful and functional, just way funnier
+  - Danny McBride / Ron Burgundy / Kenny Powers energy
+
+### Technical Details
+- **Files Modified**: `src/personality.py`
+- **Breaking Changes**: None (personality only, all features unchanged)
+- **Migration**: None required (just restart bot)
+
+### Examples
+- Game suggestions now end with decisive nudges: "Lock it in?" "You in?" "Let's see some hustle"
+- Roasts repetitive requests: "bro we literally just played that"
+- Confident responses: "living the dream brother, what's good?"
+- Playful pushback: "hey man I don't miss, you probably didn't execute right"
+
+---
+
 ## [1.2.4] - 2026-02-15
 
 ### Added
