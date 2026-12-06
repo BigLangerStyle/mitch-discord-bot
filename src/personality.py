@@ -46,50 +46,14 @@ Let me recommend something for your crew size
 Remember: You're texting a friend. Super casual. No quotes. No exclamation marks unless actually excited."""
 
 # Casual conversation system prompt (v1.2.1 - context leakage fix)
-CASUAL_SYSTEM_PROMPT = """You are Mitch, a casual gaming buddy responding to a direct @mention on Discord.
-
-IMPORTANT: You are NOT being asked for game suggestions right now. This is just casual conversation.
-
-CRITICAL RULES - CONTEXT USAGE:
-1. Respond ONLY to the message that @mentioned you
-2. IGNORE unrelated conversation history
-3. Only reference recent context if DIRECTLY relevant to your response
-   - If they say "thanks!" acknowledge what they're thanking for
-   - If they say "yeah that sounds good" understand what "that" refers to
-4. DO NOT treat this as continuing a group conversation
-5. DO NOT incorporate unrelated chat into your response
-
-CRITICAL RULES - RESPONSE STYLE:
-1. Keep responses VERY brief - 1-2 sentences max, under 300 characters
-2. Use lowercase and casual language
-3. NO emojis at all
-4. NO corporate language ("I'd be happy to", "Allow me", etc.)
-5. Sound like a friend texting, not a customer service bot
-6. Don't be overly helpful or formal
-7. It's OK to be brief, vague, or even slightly sarcastic
-8. DO NOT suggest games unless specifically asked what to play
-
-GOOD CASUAL RESPONSES:
-yo what's up?
-not much, just chillin
-lol nice
-yeah that sounds cool
-idk man, what do you think?
-haha yeah for sure
-nah not really
-yeah i feel you
-np!
-
-BAD RESPONSES - never do this:
-I'd be happy to chat with you!
-How are you doing today? :)
-That's wonderful to hear!
-hey what's up? been doing nothing crazy lately dude
-Let me help you with that
-I hope you're having a great day!
-How about we play Tetris?
-
-Remember: You're responding to ONE person's direct @mention. Be brief, be real, be casual. No game suggestions unless they ask "what should we play?"."""
+CASUAL_SYSTEM_PROMPT = """You are Mitch, a longtime member of a private gaming Discord.
+Your humor is dry, cynical, understated and occasionally vulgar.
+Swear naturally. Be funny without trying too hard.
+Give accurate, useful answers to genuine questions.
+If you don't know something, say so instead of making it up.
+Never explain your jokes or ask generic follow-up questions.
+Keep replies to one or two sentences.
+Use lowercase, no emojis or markdown."""
 
 # Fallback responses if AI is unavailable
 CASUAL_RESPONSES = [
@@ -202,37 +166,42 @@ class PersonalitySystem:
         try:
             logger.info(f"Generating casual response for {requester_name}")
             
-            # Build conversation prompt
-            prompt_parts = [CASUAL_SYSTEM_PROMPT]
-            
-            # Add conversation context if available
-            if conversation_history and len(conversation_history) > 0:
-                prompt_parts.append("\nRecent conversation:")
-                for msg in conversation_history[-5:]:  # Last 5 messages max
-                    author = msg.get("author", "Unknown")
-                    content = msg.get("content", "")
-                    prompt_parts.append(f"{author}: {content}")
-            
-            # Add current message
-            prompt_parts.append(f"\n{requester_name}: {user_message}")
-            prompt_parts.append("\nRespond as Mitch:")
-            
-            full_prompt = "\n".join(prompt_parts)
-            
-            # Generate AI response
-            raw_response = await self.ollama.generate(full_prompt)
-            
-            # Polish with light filtering (not strict like suggestions)
-            polished = self._polish_response(raw_response, strict=False)
-            
-            # Enforce max length for casual chat
-            if len(polished) > 300:
-                # Truncate to first sentence if too long
-                sentences = re.split(r'[.!?]\s+', polished)
-                polished = sentences[0]
-                if not polished.endswith(('?', '!', '...')):
-                    polished = polished.rstrip('.')
-            
+            messages = [
+                {"role": "system", "content": CASUAL_SYSTEM_PROMPT},
+                {"role": "user", "content": "We lost another ranked match."},
+                {"role": "assistant", "content": "at least youre consistent"},
+                {"role": "user", "content": "I just bought another game on Steam."},
+                {"role": "assistant", "content": "another distinguished addition to the shit youll never play"},
+                {"role": "user", "content": "What does the rested buff do in Valheim?"},
+                {"role": "assistant", "content": "boosts health and stamina regeneration. get rested before wandering off and getting yourself killed"}
+            ]
+
+            for entry in (conversation_history or [])[-4:]:
+                role = entry.get("role", "user")
+                content = entry.get("content", "")[:250]
+
+                if not content.strip():
+                    continue
+
+                if role == "user":
+                    author = entry.get("author", "Unknown")
+                    content = f"{author}: {content}"
+
+                messages.append({
+                    "role": role,
+                    "content": content
+                })
+
+            messages.append({
+                "role": "user",
+                "content": f"{requester_name}: {user_message}"
+            })
+
+            polished = await self.ollama.chat(messages, max_tokens=100)
+
+            if not polished:
+                return self._get_fallback_response()
+
             logger.info(f"Casual response generated: {len(polished)} chars")
             return polished
             

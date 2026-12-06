@@ -40,7 +40,7 @@ logger = get_logger(__name__)
 ollama_config = config.get('ollama', {})
 ollama_client = OllamaClient(
     host=ollama_config.get('host', 'http://localhost:11434'),
-    model=ollama_config.get('model', 'phi3:mini'),
+    model=ollama_config.get('model', 'qwen3:4b-instruct'),
     timeout=ollama_config.get('timeout', 60),
     temperature=ollama_config.get('temperature', 0.8),
     max_tokens=ollama_config.get('max_tokens', 300)
@@ -148,6 +148,8 @@ class MitchBot:
         """
         # Format: simple author + content for context
         context_entry = {
+            "role": "assistant" if message.author == self.bot.user else "user",
+            "message_id": message.id,
             "author": message.author.display_name,
             "content": message.content.replace(f'<@{self.bot.user.id}>', 'Mitch').strip()
         }
@@ -269,7 +271,8 @@ class MitchBot:
                         # Send clarification question instead of suggesting
                         clarification = get_clarification_message(online_count)
                         logger.info(f"Asking for clarification: {online_count} online, no explicit count")
-                        await message.channel.send(clarification)
+                        sent_message = await message.channel.send(clarification)
+                        self._add_to_context(sent_message)
                         return
                     
                     # We have a clear player count - generate suggestion
@@ -291,7 +294,10 @@ class MitchBot:
                     start_time = asyncio.get_event_loop().time()
                     
                     # Get conversation context
-                    context = self._get_conversation_context(message.channel.id)
+                    context = [
+                        entry for entry in self._get_conversation_context(message.channel.id)
+                        if entry["message_id"] < message.id
+                    ]
                     
                     # Generate conversational response with context
                     response = await self.personality.casual_response(
@@ -304,7 +310,8 @@ class MitchBot:
                     logger.info(f"AI response received ({elapsed:.1f}s)")
                 
                 # Send response
-                await message.channel.send(response)
+                sent_message = await message.channel.send(response, allowed_mentions=discord.AllowedMentions.none())
+                self._add_to_context(sent_message)
                 
                 logger.info(f"Response sent: {response[:100]}")
                 

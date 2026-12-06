@@ -152,6 +152,20 @@ def test_discord_token():
         )
 
 
+def get_ollama_settings():
+    """Read the active Ollama configuration."""
+    import yaml
+
+    with open("config/config.yaml", encoding="utf-8") as f:
+        config = yaml.safe_load(f) or {}
+
+    ollama = config.get("ollama", {})
+    return (
+        ollama.get("host", "http://localhost:11434").rstrip("/"),
+        ollama.get("model", "qwen3:4b-instruct")
+    )
+
+
 def test_ollama_connection():
     """Test Ollama is running and responsive."""
     try:
@@ -166,7 +180,8 @@ def test_ollama_connection():
     
     try:
         # Try health check with short timeout
-        response = requests.get("http://localhost:11434/api/tags", timeout=5)
+        host, model = get_ollama_settings()
+        response = requests.get(f"{host}/api/tags", timeout=5)
         
         if response.status_code != 200:
             print_test(
@@ -176,15 +191,15 @@ def test_ollama_connection():
             )
             return
         
-        # Check if phi3:mini is available
+        # Check if the configured model is available
         data = response.json()
         models = [model.get('name', '') for model in data.get('models', [])]
         
-        if not any('phi3:mini' in model for model in models):
+        if model not in models and f"{model}:latest" not in models:
             print_test(
-                "Ollama phi3:mini model",
+                f"Ollama {model} model",
                 False,
-                "Model not found (run: ollama pull phi3:mini)"
+                f"Model not found (run: ollama pull {model})"
             )
         else:
             print_test("Ollama connection working", True)
@@ -342,15 +357,17 @@ def test_performance_baseline():
     
     try:
         # Time a simple AI request
+        host, model = get_ollama_settings()
         start = time.time()
         response = requests.post(
-            "http://localhost:11434/api/generate",
+            f"{host}/api/chat",
             json={
-                "model": "phi3:mini",
-                "prompt": "Say hi",
-                "stream": False
+                "model": model,
+                "messages": [{"role": "user", "content": "Say hi"}],
+                "stream": False,
+                "options": {"num_predict": 16}
             },
-            timeout=30
+            timeout=120
         )
         elapsed = time.time() - start
         

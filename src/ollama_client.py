@@ -16,7 +16,7 @@ class OllamaClient:
     """Client for communicating with local Ollama API."""
     
     def __init__(self, host: str = "http://localhost:11434", 
-                 model: str = "phi3:mini",
+                 model: str = "qwen3:4b-instruct",
                  timeout: int = 60,
                  temperature: float = 0.8,
                  max_tokens: int = 300):
@@ -25,7 +25,7 @@ class OllamaClient:
         
         Args:
             host: Ollama API endpoint (default: http://localhost:11434)
-            model: Model name to use (default: phi3:mini)
+            model: Model name to use (default: qwen3:4b-instruct)
             timeout: Request timeout in seconds (default: 60)
             temperature: Sampling temperature 0.0-1.0 (default: 0.8)
             max_tokens: Maximum tokens to generate (default: 300)
@@ -96,6 +96,31 @@ class OllamaClient:
             logger.error(f"Ollama API error: {e}")
             raise
     
+
+    async def chat(self, messages: list, max_tokens: int = 60) -> str:
+        """Generate a response using structured chat messages."""
+        request_body = {
+            "model": self.model,
+            "messages": messages,
+            "stream": False,
+            "keep_alive": "5m",
+            "options": {
+                "temperature": 0.8,
+                "num_predict": max_tokens,
+                "repeat_penalty": 1.1
+            }
+        }
+
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                f"{self.host}/api/chat",
+                json=request_body,
+                timeout=aiohttp.ClientTimeout(total=self.timeout)
+            ) as response:
+                response.raise_for_status()
+                data = await response.json()
+                return data["message"]["content"].strip()
+
     async def health_check(self) -> bool:
         """
         Check if Ollama is running and responsive.

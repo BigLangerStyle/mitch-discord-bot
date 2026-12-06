@@ -24,7 +24,7 @@ No flashy commands. No enterprise features. Just a chill bot that helps you pick
 **Prerequisites:**
 - Python 3.9+
 - Discord bot token ([Create one here](https://discord.com/developers/applications))
-- **Ollama with phi3:mini model** ([Install Ollama](https://ollama.ai))
+- **Ollama with qwen3:4b-instruct model** ([Install Ollama](https://ollama.ai))
 
 **TL;DR:**
 ```bash
@@ -37,7 +37,7 @@ pip install -r requirements.txt
 
 # Install and setup Ollama
 # Visit https://ollama.ai to install for your platform
-ollama pull phi3:mini
+ollama pull qwen3:4b-instruct
 
 # Configure
 cp config/config.yaml.example config/config.yaml
@@ -78,7 +78,7 @@ Mitch: how about Deep Rock Galactic? you guys haven't touched that in a while
 - ✅ **Optional Rate Limiting**: Prevent spam (configurable, off by default)
 
 ### ðŸ¤– AI & Personality
-- ✅ **AI-Powered Responses**: Natural conversations using local Ollama (phi3:mini)
+- ✅ **AI-Powered Responses**: Natural conversations using local Ollama (qwen3:4b-instruct)
 - ✅ **Casual Personality**: Talks like a gaming buddy, not a corporate assistant
 - ✅ **Lightweight**: CPU-only inference, runs on modest hardware
 - ✅ **Self-Hosted**: Your data stays on your server
@@ -189,7 +189,7 @@ Mitch: how about Deep Rock Galactic? you guys haven't touched that in a while
 
 - **Language**: Python 3.9+
 - **Discord**: discord.py 2.x
-- **AI**: Ollama (local LLM inference with phi3:mini)
+- **AI**: Ollama (local LLM inference with qwen3:4b-instruct)
 - **HTTP Client**: aiohttp (included with discord.py)
 - **Database**: SQLite3 with WAL mode
 - **Deployment**: systemd service on Linux
@@ -350,7 +350,7 @@ suggestions:
 ```yaml
 ollama:
   host: "http://localhost:11434"
-  model: "phi3:mini"
+  model: "qwen3:4b-instruct"
   temperature: 0.8          # 0.0-1.0 (higher = more creative)
   max_tokens: 300           # Keep responses concise
   timeout: 60               # Request timeout in seconds
@@ -454,7 +454,7 @@ python3 scripts/setup_games.py populate
 ollama serve
 
 # Verify model is downloaded
-ollama pull phi3:mini
+ollama pull qwen3:4b-instruct
 ```
 
 **Bot not responding to mentions**

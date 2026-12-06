@@ -37,11 +37,11 @@ ollama:
   host: "http://localhost:11434"
   
   # Model to use for responses
-  # Recommended: phi3:mini (2.3GB, fast, good for gaming chat)
+  # Recommended: qwen3:4b-instruct (2.5GB, improved conversational quality)
   # WHY CHANGE: Want better quality (try mistral), or have faster hardware
   # Alternatives: llama2 (3.8GB), mistral (4.1GB), codellama (3.8GB)
   # BEFORE CHANGING: Run `ollama pull <model>` first!
-  model: "phi3:mini"
+  model: "qwen3:4b-instruct"
   
   # Temperature (0.0 = deterministic, 1.0 = creative)
   # 0.8 is a good balance for casual conversation

@@ -201,7 +201,7 @@ async def main():
     ollama_config = config.get('ollama', {})
     ollama_client = OllamaClient(
         host=ollama_config.get('host', 'http://localhost:11434'),
-        model=ollama_config.get('model', 'phi3:mini'),
+        model=ollama_config.get('model', 'qwen3:4b-instruct'),
         timeout=ollama_config.get('timeout', 60),
         temperature=ollama_config.get('temperature', 0.8),
         max_tokens=ollama_config.get('max_tokens', 300)
