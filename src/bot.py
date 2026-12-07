@@ -280,12 +280,84 @@ class MitchBot:
         self.last_interaction[user_id] = now
         return False
     
+    def _get_game_knowledge(self):
+        """Provide the game catalog and player-count compatibility to conversational AI."""
+        try:
+            games = self.game_tracker.get_all_games()
+            if not games:
+                return ""
+
+            catalog = "\n".join(
+                f"{game['name']} | "
+                f"{game['min_players']}-{game['max_players']} players | "
+                + ", ".join(filter(None, [
+                    game.get("category"),
+                    *(game.get("tags") or [])[:2]
+                ]))
+                for game in games
+            )
+
+            max_players = max(
+                (int(game.get("max_players") or 0) for game in games),
+                default=0
+            )
+            max_count = max(10, max_players)
+
+            def eligible_games(player_count):
+                return tuple(
+                    game["name"]
+                    for game in games
+                    if int(game.get("min_players") or 1) <= player_count
+                    <= int(game.get("max_players") or 0)
+                )
+
+            ranges = []
+            range_start = 1
+            previous = eligible_games(1)
+
+            for player_count in range(2, max_count + 1):
+                current = eligible_games(player_count)
+                if current != previous:
+                    ranges.append((range_start, player_count - 1, previous))
+                    range_start = player_count
+                    previous = current
+
+            ranges.append((range_start, max_count, previous))
+
+            compatibility = []
+            for start, end, names in ranges:
+                label = str(start) if start == end else f"{start}-{end}"
+                game_list = ", ".join(names) if names else "None"
+                compatibility.append(f"- {label} players: {game_list}")
+
+            compatibility.append(f"- More than {max_count} players: None")
+
+            return (
+                "Your group's game library:\n"
+                + catalog
+                + "\n\nGame compatibility by player count:\n"
+                + "\n".join(compatibility)
+                + "\n\nRules for game recommendations:\n"
+                + "- Use the most recently stated player count.\n"
+                + "- Follow-up questions retain that count unless someone changes it.\n"
+                + "- Only recommend games from the matching compatibility row.\n"
+                + "- Never recommend a game that does not support the player count.\n"
+                + "- Consider the group's gameplay preferences.\n"
+                + "- Ask for the player count if it is genuinely unknown.\n"
+                + "- If no suitable game exists, say so.\n"
+                + "- Never invent play history.\n"
+                + "- Ignore the library during unrelated banter."
+            )
+        except Exception as e:
+            logger.warning(f"Could not load game catalog: {e}")
+            return ""
+
+
     async def _handle_mention(self, message):
         """
         Handle when bot is mentioned in a message.
         
-        Detects if user wants game suggestions and routes to suggestion engine,
-        or uses general AI conversation for casual messages.
+        Uses unified conversational AI for banter and game recommendations.
         
         Args:
             message: Discord message object
@@ -303,128 +375,62 @@ class MitchBot:
                 f"{message.content[:100]}"
             )
             
-            # Check if user is asking for game suggestions
-            # More flexible keyword matching for natural language
-            content_lower = message.content.lower()
-            
-            # Check if asking for game suggestion (flexible matching)
-            asking_for_game = (
-                # "what ... game/play" (matches: what game, what should we play, what could we play, etc.)
-                ('what' in content_lower and ('play' in content_lower or 'game' in content_lower)) or
-                
-                # "suggest/recommend ... game"
-                (('suggest' in content_lower or 'recommend' in content_lower) and 'game' in content_lower) or
-                
-                # "give me ... game/suggestion"
-                ('give me' in content_lower and ('game' in content_lower or 'suggestion' in content_lower)) or
-                
-                # Direct requests
-                'game suggestion' in content_lower or
-                'pick a game' in content_lower or
-                'choose a game' in content_lower or
-                'any suggestions' in content_lower or
-                'any suggestion' in content_lower
-            )
-            
             # Show typing indicator while processing
             async with message.channel.typing():
                 # Small delay to feel more natural
                 await asyncio.sleep(0.5)
                 
-                if asking_for_game:
-                    logger.info(f"✓ Detected game suggestion request: '{message.content}'")
-                    
-                    # Extract explicit player count from message
-                    extracted_count = extract_player_count(message.content)
-                    
-                    # Count online members for fallback/clarification logic
-                    try:
-                        online_members = [
-                            m for m in message.guild.members 
-                            if m.status != discord.Status.offline and not m.bot
-                        ]
-                        online_count = len(online_members)
-                        
-                        logger.info(
-                            f"Counted {online_count} online members "
-                            f"(total guild members: {len(message.guild.members)})"
-                        )
-                    except Exception as e:
-                        logger.warning(f"Failed to count online members: {e}")
-                        online_count = 4  # Safe default
-                    
-                    # Decide if we need to ask for clarification
-                    should_ask, player_count = should_ask_for_count(extracted_count, online_count)
-                    
-                    if should_ask:
-                        # Send clarification question instead of suggesting
-                        clarification = get_clarification_message(online_count)
-                        logger.info(f"Asking for clarification: {online_count} online, no explicit count")
-                        sent_message = await message.channel.send(clarification)
-                        self._add_to_context(sent_message)
-                        return
-                    
-                    # We have a clear player count - generate suggestion
-                    logger.info(f"Generating suggestion for {player_count} players")
-                    start_time = asyncio.get_event_loop().time()
-                    
-                    # Generate suggestion using suggestion engine
-                    response = await self.suggestion_engine.suggest_games(
-                        player_count=player_count,
-                        requester_name=message.author.name
-                    )
-                    
-                    elapsed = asyncio.get_event_loop().time() - start_time
-                    logger.info(f"Suggestion generated ({elapsed:.1f}s)")
-                    
-                else:
-                    # v1.1.0: Casual conversation with context
-                    logger.info(f"Handling as casual conversation: '{message.content}'")
-                    start_time = asyncio.get_event_loop().time()
-                    
-                    # Retrieve recent conversation directly from Discord
-                    try:
-                        context = []
-                        async for recent in message.channel.history(
-                            limit=10, before=message
-                        ):
-                            if recent.author.bot:
-                                continue
+                # v1.1.0: Casual conversation with context
+                logger.info(f"Handling with unified conversational AI: '{message.content}'")
+                start_time = asyncio.get_event_loop().time()
 
-                            if not recent.content.strip():
-                                continue
+                # Retrieve recent conversation directly from Discord
+                try:
+                    context = []
+                    async for recent in message.channel.history(
+                        limit=10, before=message
+                    ):
+                        if recent.author.bot:
+                            continue
 
-                            context.append({
-                                "role": "assistant" if recent.author == self.bot.user else "user",
-                                "message_id": recent.id,
-                                "author": self._speaker_name(recent),
-                                "content": recent.clean_content.strip()
-                            })
+                        if not recent.content.strip():
+                            continue
 
-                            if len(context) >= 5:
-                                break
+                        context.append({
+                            "role": "assistant" if recent.author == self.bot.user else "user",
+                            "message_id": recent.id,
+                            "author": self._speaker_name(recent),
+                            "content": recent.clean_content.strip()
+                        })
 
-                        context.reverse()
-                        logger.info(f"Retrieved {len(context)} messages from Discord history")
+                        if len(context) >= 5:
+                            break
 
-                    except discord.HTTPException as e:
-                        logger.warning(f"History retrieval failed: {e}")
-                        context = [
-                            entry for entry in self._get_conversation_context(message.channel.id)
-                            if entry["message_id"] < message.id
-                        ]
-                    
-                    # Generate conversational response with context
-                    response = await self.personality.casual_response(
-                        message.content,
-                        requester_name=self._speaker_name(message),
-                        conversation_history=context,
-                        social_knowledge=self._get_social_knowledge(message)
-                    )
-                    
-                    elapsed = asyncio.get_event_loop().time() - start_time
-                    logger.info(f"AI response received ({elapsed:.1f}s)")
-                
+                    context.reverse()
+                    logger.info(f"Retrieved {len(context)} messages from Discord history")
+
+                except discord.HTTPException as e:
+                    logger.warning(f"History retrieval failed: {e}")
+                    context = [
+                        entry for entry in self._get_conversation_context(message.channel.id)
+                        if entry["message_id"] < message.id
+                    ]
+
+                # Generate conversational response with context
+                response = await self.personality.casual_response(
+                    message.content,
+                    requester_name=self._speaker_name(message),
+                    conversation_history=context,
+                    social_knowledge="\n\n".join(filter(None, [
+                        self._get_game_knowledge(),
+                        self._get_social_knowledge(message)
+                    ]))
+                )
+
+                elapsed = asyncio.get_event_loop().time() - start_time
+                logger.info(f"AI response received ({elapsed:.1f}s)")
+
+
                 # Send response
                 sent_message = await message.channel.send(response, allowed_mentions=discord.AllowedMentions.none())
                 self._add_to_context(sent_message)
