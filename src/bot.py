@@ -346,12 +346,71 @@ class MitchBot:
                 + "- Ask for the player count if it is genuinely unknown.\n"
                 + "- If no suitable game exists, say so.\n"
                 + "- Never invent play history.\n"
-                + "- Ignore the library during unrelated banter."
+                + "- Recommend a game only when the current message asks what to play or directly follows up on a game recommendation (for example, changing the player count or preferred style).\n"
+                + "- For a direct request about something else, answer it without mentioning games or player count, even if earlier turns discussed games."
             )
         except Exception as e:
             logger.warning(f"Could not load game catalog: {e}")
             return ""
 
+
+    def _should_include_game_context(self, message_content, context):
+        text = (message_content or "").lower()
+
+        if any(term in text for term in ("game", "games", "play", "playing", "recommend")):
+            return True
+
+        prior_game_request = any(
+            any(
+                phrase in str(entry.get("content", "")).lower()
+                for phrase in (
+                    "what should we play",
+                    "what game should",
+                    "recommend a game",
+                    "recommend games"
+                )
+            )
+            for entry in context
+        )
+        if not prior_game_request:
+            return False
+
+        words = set(
+            text.replace(",", " ")
+                .replace("?", " ")
+                .replace(".", " ")
+                .replace("!", " ")
+                .split()
+        )
+        number_words = {
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+            "one", "two", "three", "four", "five",
+            "six", "seven", "eight", "nine", "ten"
+        }
+        count_markers = (
+            "of us", "player", "people", "we're", "we are",
+            "there are", "there's", "there’s", "group of"
+        )
+        if words.intersection(number_words) and any(marker in text for marker in count_markers):
+            return True
+
+        follow_up_markers = (
+            "relaxed", "chill", "casual", "easier", "harder",
+            "less intense", "more intense", "scarier", "less scary",
+            "anything else", "another option", "another game",
+            "different game", "what about"
+        )
+        return any(marker in text for marker in follow_up_markers)
+
+    def _is_game_context_message(self, content):
+        text = str(content or "").lower()
+        markers = (
+            "what should we play", "what game", "game", "players",
+            "of us", "relaxed", "chill", "casual", "less intense",
+            "more intense", "anything else", "another option",
+            "another game", "different game"
+        )
+        return any(marker in text for marker in markers)
 
     async def _handle_mention(self, message):
         """
@@ -417,12 +476,21 @@ class MitchBot:
                     ]
 
                 # Generate conversational response with context
+                include_game_context = self._should_include_game_context(
+                    message.content, context
+                )
+                if not include_game_context:
+                    context = [
+                        entry for entry in context
+                        if not self._is_game_context_message(entry.get("content", ""))
+                    ]
+
                 response = await self.personality.casual_response(
                     message.content,
                     requester_name=self._speaker_name(message),
                     conversation_history=context,
                     social_knowledge="\n\n".join(filter(None, [
-                        self._get_game_knowledge(),
+                        self._get_game_knowledge() if include_game_context else "",
                         self._get_social_knowledge(message)
                     ]))
                 )
