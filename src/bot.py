@@ -93,6 +93,9 @@ class MitchBot:
         self.context_size = conversation_config.get('context_messages', 5)
         self.conversation_history = defaultdict(lambda: deque(maxlen=self.context_size))
         
+        # Private Discord identity mapping
+        self.identity_server_id, self.member_names = self._load_identities()
+
         # Rate limiting (v1.1.0)
         # Maps user_id -> timestamp of last interaction
         rate_limit_config = config.get('rate_limiting', {})
@@ -139,6 +142,92 @@ class MitchBot:
             # Process commands (for future use)
             await self.bot.process_commands(message)
     
+    def _load_identities(self):
+        """Load private identity mappings."""
+        from pathlib import Path
+        import yaml
+
+        path = Path.home() / ".config/mitch/identities.yaml"
+
+        try:
+            data = yaml.safe_load(path.read_text())
+            server_id = int(data["server"]["id"])
+            members = {
+                int(user_id): str(name)
+                for user_id, name in data["members"].items()
+            }
+
+            logger.info(
+                f"Loaded {len(members)} private Discord identities"
+            )
+            return server_id, members
+
+        except FileNotFoundError:
+            logger.info("No private identity map configured")
+        except Exception as e:
+            logger.warning(f"Identity map unavailable: {type(e).__name__}")
+
+        return None, {}
+
+    def _get_social_knowledge(self, message):
+        from pathlib import Path
+        import random
+
+        if not message.guild or message.guild.id != self.identity_server_id:
+            return ""
+
+        base = Path.home() / ".config/mitch"
+
+        try:
+            knowledge = (base / "social.txt").read_text(
+                encoding="utf-8"
+            ).strip()
+        except (OSError, UnicodeError):
+            return ""
+
+        roll = random.random()
+
+        if roll < 0.05:
+            filename = "active_stories.txt"
+            label = "An old shared memory"
+        elif roll < 0.25:
+            filename = "quirks.txt"
+            label = "An occasional observation about a friend"
+        else:
+            return knowledge
+
+        try:
+            entries = [
+                line.strip()
+                for line in (base / filename).read_text(
+                    encoding="utf-8"
+                ).splitlines()
+                if line.strip()
+            ]
+
+            if entries:
+                knowledge += (
+                    "\n\n" + label + ":\n"
+                    + random.choice(entries)
+                    + "\nReference this only if naturally relevant. "
+                    "Otherwise ignore it. "
+                    "Keep teasing affectionate."
+                )
+        except (OSError, UnicodeError):
+            pass
+
+        return knowledge
+
+    def _speaker_name(self, message):
+        """Resolve familiar names within the configured server."""
+        if message.guild and message.guild.id == self.identity_server_id:
+            return self.member_names.get(
+                message.author.id,
+                message.author.display_name
+            )
+
+        return message.author.display_name
+
     def _add_to_context(self, message):
         """
         Add message to conversation context.
@@ -150,7 +239,7 @@ class MitchBot:
         context_entry = {
             "role": "assistant" if message.author == self.bot.user else "user",
             "message_id": message.id,
-            "author": message.author.display_name,
+            "author": self._speaker_name(message),
             "content": message.content.replace(f'<@{self.bot.user.id}>', 'Mitch').strip()
         }
         
@@ -293,17 +382,44 @@ class MitchBot:
                     logger.info(f"Handling as casual conversation: '{message.content}'")
                     start_time = asyncio.get_event_loop().time()
                     
-                    # Get conversation context
-                    context = [
-                        entry for entry in self._get_conversation_context(message.channel.id)
-                        if entry["message_id"] < message.id
-                    ]
+                    # Retrieve recent conversation directly from Discord
+                    try:
+                        context = []
+                        async for recent in message.channel.history(
+                            limit=10, before=message
+                        ):
+                            if recent.author.bot:
+                                continue
+
+                            if not recent.content.strip():
+                                continue
+
+                            context.append({
+                                "role": "assistant" if recent.author == self.bot.user else "user",
+                                "message_id": recent.id,
+                                "author": self._speaker_name(recent),
+                                "content": recent.clean_content.strip()
+                            })
+
+                            if len(context) >= 5:
+                                break
+
+                        context.reverse()
+                        logger.info(f"Retrieved {len(context)} messages from Discord history")
+
+                    except discord.HTTPException as e:
+                        logger.warning(f"History retrieval failed: {e}")
+                        context = [
+                            entry for entry in self._get_conversation_context(message.channel.id)
+                            if entry["message_id"] < message.id
+                        ]
                     
                     # Generate conversational response with context
                     response = await self.personality.casual_response(
                         message.content,
-                        requester_name=message.author.display_name,
-                        conversation_history=context
+                        requester_name=self._speaker_name(message),
+                        conversation_history=context,
+                        social_knowledge=self._get_social_knowledge(message)
                     )
                     
                     elapsed = asyncio.get_event_loop().time() - start_time

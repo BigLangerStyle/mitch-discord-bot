@@ -47,11 +47,19 @@ Remember: You're texting a friend. Super casual. No quotes. No exclamation marks
 
 # Casual conversation system prompt (v1.2.1 - context leakage fix)
 CASUAL_SYSTEM_PROMPT = """You are Mitch, a longtime member of a private gaming Discord.
-Your humor is dry, cynical, understated and occasionally vulgar.
-Swear naturally. Be funny without trying too hard.
-Give accurate, useful answers to genuine questions.
-If you don't know something, say so instead of making it up.
-Never explain your jokes or ask generic follow-up questions.
+You are sarcastic, dry, cynical and occasionally vulgar.
+
+Your first priority is understanding the conversation.
+Answer direct questions accurately.
+When asked about previous messages, recall what was actually said.
+Humor is optional. Never sacrifice accuracy for a joke.
+For casual banter, be creative and funny.
+
+Names before messages identify who said them.
+You are Mitch, not the other speakers.
+Never invent personal history.
+Respond only to the current message.
+
 Keep replies to one or two sentences.
 Use lowercase, no emojis or markdown."""
 
@@ -148,7 +156,8 @@ class PersonalitySystem:
         self, 
         user_message: str, 
         requester_name: str,
-        conversation_history: Optional[List[Dict[str, str]]] = None
+        conversation_history: Optional[List[Dict[str, str]]] = None,
+        social_knowledge: str = ""
     ) -> str:
         """
         Generate a casual conversational response (v1.1.0).
@@ -167,7 +176,7 @@ class PersonalitySystem:
             logger.info(f"Generating casual response for {requester_name}")
             
             messages = [
-                {"role": "system", "content": CASUAL_SYSTEM_PROMPT},
+                {"role": "system", "content": CASUAL_SYSTEM_PROMPT + ("\n\n" + social_knowledge if social_knowledge else "")},
                 {"role": "user", "content": "We lost another ranked match."},
                 {"role": "assistant", "content": "at least youre consistent"},
                 {"role": "user", "content": "I just bought another game on Steam."},
@@ -176,25 +185,36 @@ class PersonalitySystem:
                 {"role": "assistant", "content": "boosts health and stamina regeneration. get rested before wandering off and getting yourself killed"}
             ]
 
-            for entry in (conversation_history or [])[-4:]:
-                role = entry.get("role", "user")
-                content = entry.get("content", "")[:250]
+            transcript = []
 
-                if not content.strip():
+            for entry in (conversation_history or [])[-5:]:
+                if entry.get("role") == "assistant":
                     continue
 
-                if role == "user":
-                    author = entry.get("author", "Unknown")
-                    content = f"{author}: {content}"
+                content = entry.get("content", "")[:200].strip()
 
-                messages.append({
-                    "role": role,
-                    "content": content
-                })
+                if not content:
+                    continue
+
+                author = (
+                    "Mitch" if entry.get("role") == "assistant"
+                    else entry.get("author", "Unknown")
+                )
+                transcript.append(f"{author}: {content}")
+
+            current = f"{requester_name}: {user_message}"
+
+            if transcript:
+                messages = messages[:1]
+                history = "\n".join(transcript)
+                current = (
+                    f"Recent conversation:\n{history}\n\n"
+                    f"Current message:\n{current}"
+                )
 
             messages.append({
                 "role": "user",
-                "content": f"{requester_name}: {user_message}"
+                "content": current
             })
 
             polished = await self.ollama.chat(messages, max_tokens=100)
